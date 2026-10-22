@@ -1,5 +1,6 @@
 ﻿#include "QRCodeForScreen.h"
 
+#include <atomic>
 #include <chrono>
 #include <thread>
 
@@ -10,6 +11,7 @@
 #include "QRScanner.h"
 #include "ScreenScan.h"
 #include "ScreenShotDXGI.hpp"
+#include "ScannerLog.hpp"
 
 #define DELAYED 200
 
@@ -58,8 +60,14 @@ void QRCodeForScreen::LoginOfficial()
     ScreenShotDXGI screenshotdxgi;
     int w{ 0 };
     int h{ 0 };
-    screenshotdxgi.InitDevice();
-    screenshotdxgi.InitDupl(0, w, h);
+    if (!screenshotdxgi.InitDevice() || !screenshotdxgi.InitDupl(0, w, h))
+    {
+        // 采集都还没开始，属于环境问题，不是“扫码失败”。
+        ScannerLog::error("扫码(屏幕-官服)", "DXGI 屏幕采集初始化失败");
+        stop();
+        Q_EMIT loginResults(ScanRet::STREAMERROR);
+        return;
+    }
     long mBufferSize = w * h * 4;
     uint8_t* mBuffer = new UCHAR[mBufferSize];
     while (m_stop.load())
@@ -73,46 +81,73 @@ void QRCodeForScreen::LoginOfficial()
         cv::waitKey(1);
 #endif
         threadPool.tryStart([&, img = std::move(img)]() {
-            thread_local QRScanner qrScanners;
-            std::string str;
-            qrScanners.decodeSingle(img, str);
-            std::string ticket;
-            if (!parseOfficialQRCode(str, ticket))
+            try
             {
-                return;
-            }
-            if (lastTicket == ticket)
-            {
-                return;
-            }
-            if (mtx.try_lock())
-            {
-                if (!m_stop.load())
+                thread_local QRScanner qrScanners;
+                std::string str;
+                qrScanners.decodeSingle(img, str);
+                std::string ticket;
+                if (!parseOfficialQRCode(str, ticket))
                 {
-                    mtx.unlock();
+                    // 画面里没有（或不是）登录二维码：正常等待，不算失败。
                     return;
                 }
-                const std::string passportQrUrl = PandaScanQRCode(scanUrl, ticket, gameType);
-                if (!passportQrUrl.empty())
+                if (lastTicket == ticket)
                 {
-                    lastTicket = ticket;
-                    lastQrCode = passportQrUrl;
-                    nlohmann::json config = nlohmann::json::parse(m_config->getConfig());
-                    if (config["auto_login"])
+                    return;
+                }
+                if (!mtx.try_lock())
+                {
+                    return;
+                }
+                try
+                {
+                    if (!m_stop.load())
                     {
-                        continueLastLogin();
+                        mtx.unlock();
+                        return;
+                    }
+                    const std::string passportQrUrl = PandaScanQRCode(scanUrl, ticket, gameType);
+                    if (!passportQrUrl.empty())
+                    {
+                        lastTicket = ticket;
+                        lastQrCode = passportQrUrl;
+                        nlohmann::json config = nlohmann::json::parse(m_config->getConfig());
+                        if (config["auto_login"])
+                        {
+                            continueLastLogin();
+                        }
+                        else
+                        {
+                            emit loginConfirm(gameType, true);
+                        }
                     }
                     else
                     {
-                        emit loginConfirm(gameType, true);
+                        emit loginResults(ScanRet::FAILURE_1);
                     }
+                    stop();
                 }
-                else
+                catch (...)
                 {
-                    emit loginResults(ScanRet::FAILURE_1);
+                    mtx.unlock();
+                    throw;
                 }
-                stop();
                 mtx.unlock();
+            }
+            catch (const std::exception& e)
+            {
+                // 解码异常（例如模型缺失）只记录日志并继续扫描：
+                // 用户可能还没放出二维码，不应该直接报“扫码失败”并停止。
+                static std::atomic<int> failures{ 0 };
+                if (failures.fetch_add(1) < 3)
+                    ScannerLog::warn("扫码(屏幕-官服)", e.what());
+            }
+            catch (...)
+            {
+                static std::atomic<int> failures{ 0 };
+                if (failures.fetch_add(1) < 3)
+                    ScannerLog::warn("扫码(屏幕-官服)", "unknown decode error");
             }
         });
         std::this_thread::sleep_for(std::chrono::milliseconds(DELAYED));
@@ -129,8 +164,13 @@ void QRCodeForScreen::LoginBH3BiliBili()
     ScreenShotDXGI screenshotdxgi;
     int w{ 0 };
     int h{ 0 };
-    screenshotdxgi.InitDevice();
-    screenshotdxgi.InitDupl(0, w, h);
+    if (!screenshotdxgi.InitDevice() || !screenshotdxgi.InitDupl(0, w, h))
+    {
+        ScannerLog::error("扫码(屏幕-B服)", "DXGI 屏幕采集初始化失败");
+        stop();
+        Q_EMIT loginResults(ScanRet::STREAMERROR);
+        return;
+    }
     long mBufferSize = w * h * 4;
     uint8_t* mBuffer = new UCHAR[mBufferSize];
     while (m_stop.load())
@@ -144,44 +184,68 @@ void QRCodeForScreen::LoginBH3BiliBili()
         cv::waitKey(1);
 #endif
         threadPool.tryStart([&, img = std::move(img)]() {
-            thread_local QRScanner qrScanners;
-            std::string str;
-            qrScanners.decodeSingle(img, str);
-            std::string ticket;
-            if (!parseOfficialQRCode(str, ticket) || gameType != GameType::Honkai3)
+            try
             {
-                return;
-            }
-            if (lastTicket == ticket)
-            {
-                return;
-            }
-            if (mtx.try_lock())
-            {
-                if (!m_stop.load())
+                thread_local QRScanner qrScanners;
+                std::string str;
+                qrScanners.decodeSingle(img, str);
+                std::string ticket;
+                if (!parseOfficialQRCode(str, ticket) || gameType != GameType::Honkai3)
                 {
-                    mtx.unlock();
                     return;
                 }
-                if (ret = scanCheck(ticket); ret == ScanRet::SUCCESS)
+                if (lastTicket == ticket)
                 {
-                    lastTicket = ticket;
-                    nlohmann::json config = nlohmann::json::parse(m_config->getConfig());
-                    if (config["auto_login"])
+                    return;
+                }
+                if (!mtx.try_lock())
+                {
+                    return;
+                }
+                try
+                {
+                    if (!m_stop.load())
                     {
-                        continueLastLogin();
+                        mtx.unlock();
+                        return;
+                    }
+                    if (ret = scanCheck(ticket); ret == ScanRet::SUCCESS)
+                    {
+                        lastTicket = ticket;
+                        nlohmann::json config = nlohmann::json::parse(m_config->getConfig());
+                        if (config["auto_login"])
+                        {
+                            continueLastLogin();
+                        }
+                        else
+                        {
+                            emit loginConfirm(GameType::Honkai3_BiliBili, true);
+                        }
                     }
                     else
                     {
-                        emit loginConfirm(GameType::Honkai3_BiliBili, true);
+                        emit loginResults(ScanRet::FAILURE_1);
                     }
+                    stop();
                 }
-                else
+                catch (...)
                 {
-                    emit loginResults(ScanRet::FAILURE_1);
+                    mtx.unlock();
+                    throw;
                 }
-                stop();
                 mtx.unlock();
+            }
+            catch (const std::exception& e)
+            {
+                static std::atomic<int> failures{ 0 };
+                if (failures.fetch_add(1) < 3)
+                    ScannerLog::warn("扫码(屏幕-B服)", e.what());
+            }
+            catch (...)
+            {
+                static std::atomic<int> failures{ 0 };
+                if (failures.fetch_add(1) < 3)
+                    ScannerLog::warn("扫码(屏幕-B服)", "unknown decode error");
             }
         });
         std::this_thread::sleep_for(std::chrono::milliseconds(DELAYED));

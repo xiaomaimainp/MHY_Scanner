@@ -3,7 +3,8 @@
 # --- 1. 配置依赖路径 ---
 set(CMAKE_TOOLCHAIN_FILE "D:/vcpkg/scripts/buildsystems/vcpkg.cmake" CACHE STRING "")
 
-project(MHY_Scanner VERSION 1.1.16 LANGUAGES CXX)
+# 版本号按发布日期命名（年.月.日），不使用迭代版本号；每次发布改这一处即可。
+project(MHY_Scanner VERSION 2026.10.22 LANGUAGES CXX)
 
 # ✅ 禁用 vcpkg 自动复制 DLL（避免 post-build 调用 vcpkg.exe）
 set(VCPKG_APPLOCAL_DEPS OFF CACHE BOOL "" FORCE)
@@ -218,6 +219,8 @@ set(VCPKG_THIRD_PARTY_DLLS
     "D:/vcpkg/installed/x64-windows/bin/brotlidec.dll"
     "D:/vcpkg/installed/x64-windows/bin/brotlicommon.dll"
     "D:/vcpkg/installed/x64-windows/bin/zstd.dll"
+    # ✅ WebView2 动态加载器（unofficial-webview2 走 SHARED 分支，运行时必须随 exe 一同部署）
+    "D:/vcpkg/installed/x64-windows/bin/WebView2Loader.dll"
 )
 
 find_program(WINDEPLOYQT_EXECUTABLE windeployqt HINTS "${QT_LOCAL_ROOT}/bin" REQUIRED)
@@ -281,6 +284,14 @@ if(UNIT_TESTS)
     target_link_libraries(test_streamlink PRIVATE ${PROJECT_LIBRARIES})
 endif()
 
+# 扫码模型：构建后复制到可执行文件同级目录，避免脱离 install 目录运行时报
+# "utils::fs::exists(detector_prototxt_path)" 断言失败。
+add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/ScanModel"
+            "$<TARGET_FILE_DIR:${PROJECT_NAME}>/ScanModel"
+)
+
 # Install rules
 set(Install_Directory "${CMAKE_INSTALL_PREFIX}/${PROJECT_NAME}_${PROJECT_VERSION}")
 install(TARGETS ${PROJECT_NAME} RUNTIME DESTINATION ${Install_Directory})
@@ -290,6 +301,7 @@ install(FILES
     "${QT_LOCAL_ROOT}/bin/Qt6Core.dll"
     "${QT_LOCAL_ROOT}/bin/Qt6Widgets.dll"
     "${QT_LOCAL_ROOT}/bin/Qt6Gui.dll"
+    "D:/vcpkg/installed/x64-windows/bin/WebView2Loader.dll"
     ${FFMPEG_DLL_FILES}
     DESTINATION ${Install_Directory}
 )

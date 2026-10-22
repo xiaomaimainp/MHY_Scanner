@@ -3,8 +3,14 @@
 #include <nlohmann/json.hpp>
 
 #include <iostream>
+#include <mutex>
 #include <fstream>
 #include <filesystem>
+
+#include <QSaveFile>
+#include <QIODevice>
+#include <QByteArray>
+#include <QString>
 
 ConfigDate::ConfigDate()
 {
@@ -23,14 +29,32 @@ ConfigDate& ConfigDate::getInstance()
 
 void ConfigDate::updateConfig(const std::string& config)
 {
+    std::lock_guard<std::mutex> lock(m_mutex);
     m_config = config;
-    std::ofstream outFile(ConfigFilePath);
-    outFile << nlohmann::json::parse(config).dump(4);
-    outFile.close();
+    try
+    {
+        // 先校验 JSON，避免把非法内容写进配置
+        const auto json = nlohmann::json::parse(config);
+        const QString path = QString::fromStdString(ConfigFilePath);
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
+            return;
+        const QByteArray bytes = QString::fromStdString(json.dump(4)).toUtf8();
+        if (file.write(bytes) != bytes.size() || !file.commit())
+        {
+            // 写失败：保留旧文件，不破坏现有账号
+            std::cerr << "保存配置文件失败: " << ConfigFilePath << "\n";
+        }
+    }
+    catch (const std::exception& e)
+    {
+        std::cerr << "保存配置时 JSON 解析失败: " << e.what() << "\n";
+    }
 }
 
 std::string ConfigDate::getConfig() const
 {
+    std::lock_guard<std::mutex> lock(m_mutex);
     return m_config;
 }
 

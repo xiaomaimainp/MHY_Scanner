@@ -53,6 +53,10 @@ struct GeetestData
     int mmt_type{};
     std::string gt{};
     std::string challenge{};
+    bool use_v4 = false;                            // 极验 v4（用 gt 作 captchaId + risk_type + initGeetest4）
+    std::string risk_type{};
+    bool new_captcha = true;
+    bool offline = false;
     ServerType GeeTestType{};
 };
 

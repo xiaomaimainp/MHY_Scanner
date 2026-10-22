@@ -376,28 +376,28 @@ void WindowMain::AddAccount()
         return;
     }
     windowLogin = new WindowLogin(this);
+    windowLogin->setAttribute(Qt::WA_DeleteOnClose);
     connect(windowLogin, &WindowLogin::AddUserInfo, this, [this](const std::string name, const std::string token, const std::string uid, const std::string mid, const std::string type) {
         if (checkDuplicates(uid.data()))
         {
             QMessageBox::information(this, "提示", "该账号已添加，无需重复添加", QMessageBox::Yes);
             return;
         }
+        // 在 UI 线程同步落盘后再提示，避免“添加成功”早于配置写入完成。
+        int num{ userinfo["num"] };
+        userinfo["account"][num]["access_key"] = token;
+        userinfo["account"][num]["uid"] = uid;
+        userinfo["account"][num]["name"] = name;
+        userinfo["account"][num]["type"] = type;
+        userinfo["account"][num]["note"] = "";
+        userinfo["account"][num]["mid"] = mid;
+        userinfo["num"] = num + 1;
+        m_config->updateConfig(userinfo.dump());
         //TODO 有预期外信号触发,潜在bug
         insertTableItems(QString::fromStdString(uid), QString::fromStdString(name), QString::fromStdString(type), "");
         countA = ui.tableWidget->rowCount() - 1;
         ui.tableWidget->setCurrentCell(countA, 0);
         ui.lineEditUname->setText(QString::fromStdString(name));
-        QThreadPool::globalInstance()->start([this, token, uid, name, type, mid] {
-            int num{ userinfo["num"] };
-            userinfo["account"][num]["access_key"] = token;
-            userinfo["account"][num]["uid"] = uid;
-            userinfo["account"][num]["name"] = name;
-            userinfo["account"][num]["type"] = type;
-            userinfo["account"][num]["note"] = "";
-            userinfo["account"][num]["mid"] = mid;
-            userinfo["num"] = num + 1;
-            m_config->updateConfig(userinfo.dump());
-        });
         QMessageBox::information(this, "提示", "添加成功", QMessageBox::Yes);
     });
     windowLogin->show();
@@ -563,7 +563,7 @@ void WindowMain::islogin(const ScanRet ret)
         Show_QMessageBox("提示", "直播中断!");
         break;
     case ScanRet::STREAMERROR:
-        Show_QMessageBox("提示", "直播流初始化失败!");
+        Show_QMessageBox("提示", "画面采集初始化失败!\n屏幕扫码请确认已选择账号并在桌面环境运行；直播扫码请检查推流地址。");
         break;
     case ScanRet::SUCCESS:
         Show_QMessageBox("提示", "扫码成功!");

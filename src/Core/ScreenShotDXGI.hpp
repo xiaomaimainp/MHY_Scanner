@@ -1,6 +1,10 @@
 ﻿#pragma once
 
 #include <iostream>
+#include <cmath>
+#include <cstdint>
+#include <algorithm>
+#include <limits>
 
 #include <d3d11.h>
 #include <dxgi1_2.h>
@@ -158,6 +162,10 @@ public:
         DXGI_OUTDUPL_DESC outDuplDesc;
         m_DeskDupl->GetDesc(&outDuplDesc);
 
+        m_Format = outDuplDesc.ModeDesc.Format;
+        m_Width = outDuplDesc.ModeDesc.Width;
+        m_Height = outDuplDesc.ModeDesc.Height;
+
         duplWidth = outDuplDesc.ModeDesc.Width;
         duplHeight = outDuplDesc.ModeDesc.Height;
 
@@ -286,10 +294,26 @@ public:
             //LOGE("[0x%08X]: context->Map failed.", hr);
             return false;
         }
-        BYTE* dptr = *buffer;
-        memcpy_s(dptr, bufferSize, mapRes.pData, bufferSize);
+
+        bool result = false;
+        if (m_Format == DXGI_FORMAT_B8G8R8A8_UNORM || m_Format == DXGI_FORMAT_R8G8B8A8_UNORM)
+        {
+            memcpy_s(*buffer, bufferSize, mapRes.pData, bufferSize);
+            result = true;
+        }
+        else if (m_Format == DXGI_FORMAT_R16G16B16A16_FLOAT)
+        {
+            // HDR / 浮点桌面：线性 RGBA 半精度 -> sRGB BGRA8（扫码器需要 8bit）
+            result = ConvertFloatToBGRA(mapRes, *buffer, bufferSize);
+        }
+        else
+        {
+            // 不支持的桌面像素格式：不写出错误数据，避免后续崩溃，仅记录
+            std::cerr << "[ScreenShotDXGI] 不支持的桌面像素格式: " << static_cast<int>(m_Format) << "\n";
+        }
+
         context->Unmap(m_AcquiredDesktopImage_copy, subresource);
-        return true;
+        return result;
     }
 
     bool doneWithFrame()
@@ -310,6 +334,62 @@ public:
     }
 
 private:
+    // HDR / 浮点桌面支持：半精度 float -> 单精度
+    static float HalfToFloat(uint16_t h)
+    {
+        const uint32_t sign = (h >> 15) & 0x1u;
+        const uint32_t exp = (h >> 10) & 0x1Fu;
+        const uint32_t mant = h & 0x3FFu;
+        float val{};
+        if (exp == 0)
+        {
+            val = (mant == 0) ? 0.0f : std::ldexp(static_cast<float>(mant), -24);
+        }
+        else if (exp == 31)
+        {
+            val = (mant == 0) ? std::numeric_limits<float>::infinity()
+                              : std::numeric_limits<float>::quiet_NaN();
+        }
+        else
+        {
+            val = std::ldexp(static_cast<float>(mant) / 1024.0f + 1.0f, static_cast<int>(exp) - 15);
+        }
+        return sign ? -val : val;
+    }
+
+    static uint8_t LinearToSrgbByte(float c)
+    {
+        c = std::clamp(c, 0.0f, 1.0f);
+        const float s = (c <= 0.0031308f) ? (c * 12.92f)
+                                          : (1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f);
+        return static_cast<uint8_t>(std::clamp(s, 0.0f, 1.0f) * 255.0f + 0.5f);
+    }
+
+    // 把 RGBA16F 桌面帧转成 BGRA8（扫码器需要），写入 dst（大小应为 w*h*4）
+    bool ConvertFloatToBGRA(const D3D11_MAPPED_SUBRESOURCE& map, BYTE* dst, long bufferSize) const
+    {
+        if (static_cast<long>(m_Width) * static_cast<long>(m_Height) * 4 > bufferSize)
+            return false;
+        const uint16_t* src = static_cast<const uint16_t*>(map.pData);
+        const UINT srcRowPixels = static_cast<UINT>(map.RowPitch) / sizeof(uint16_t) / 4;
+        for (UINT y = 0; y < m_Height; ++y)
+        {
+            const uint16_t* row = src + static_cast<size_t>(y) * srcRowPixels * 4;
+            BYTE* drow = dst + static_cast<size_t>(y) * m_Width * 4;
+            for (UINT x = 0; x < m_Width; ++x)
+            {
+                const float r = HalfToFloat(row[x * 4 + 0]);
+                const float g = HalfToFloat(row[x * 4 + 1]);
+                const float b = HalfToFloat(row[x * 4 + 2]);
+                drow[x * 4 + 0] = LinearToSrgbByte(b);
+                drow[x * 4 + 1] = LinearToSrgbByte(g);
+                drow[x * 4 + 2] = LinearToSrgbByte(r);
+                drow[x * 4 + 3] = 255;
+            }
+        }
+        return true;
+    }
+
     void ChooseAdapter()
     {
         IDXGIFactory1* dxgiFactory{ nullptr };
@@ -345,4 +425,8 @@ private:
     ID3D11Texture2D* m_AcquiredDesktopImage_copy;
 
     IDXGIAdapter1* selectedAdapter;
+
+    DXGI_FORMAT m_Format{ DXGI_FORMAT_B8G8R8A8_UNORM };
+    UINT m_Width{};
+    UINT m_Height{};
 };

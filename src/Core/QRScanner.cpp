@@ -1,7 +1,13 @@
 #include "QRScanner.h"
 
+#include <array>
+#include <filesystem>
+#include <string>
+
 #include <QCoreApplication>
 #include <QDir>
+
+#include "ScannerLog.hpp"
 
 // 模型文件所在目录：优先放在可执行文件同级目录下（不依赖启动时的当前工作目录），
 // 其次回退到当前工作目录下的 ./ScanModel。
@@ -18,15 +24,31 @@ static QString findScanModelDir()
 QRScanner::QRScanner()
 {
     const QString modelDir = findScanModelDir();
-    const std::string detectPrototxt = (modelDir + "/detect.prototxt").toStdString();
-    const std::string detectModel   = (modelDir + "/detect.caffemodel").toStdString();
-    const std::string srPrototxt    = (modelDir + "/sr.prototxt").toStdString();
-    const std::string srModel       = (modelDir + "/sr.caffemodel").toStdString();
+    static constexpr std::array<const char*, 4> modelNames{
+        "/detect.prototxt", "/detect.caffemodel", "/sr.prototxt", "/sr.caffemodel"
+    };
+    std::array<std::string, 4> paths{};
+    bool ready = true;
+    for (size_t i = 0; i < modelNames.size(); i++)
+    {
+        paths[i] = (modelDir + modelNames[i]).toStdString();
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(paths[i], ec) || ec ||
+            std::filesystem::file_size(paths[i], ec) == 0 || ec)
+            ready = false;
+    }
+    if (!ready)
+    {
+        // 缺少模型时只停用 WeChatQRCode，经典检测器仍可用于清晰二维码，
+        // 避免 OpenCV 内部断言失败导致异常扩散。
+        ScannerLog::error("QR", std::string("scan model missing or empty, dir=") + modelDir.toStdString());
+        return;
+    }
 
-    detector = cv::makePtr<cv::wechat_qrcode::WeChatQRCode>(detectPrototxt.c_str(),
-                                                            detectModel.c_str(),
-                                                            srPrototxt.c_str(),
-                                                            srModel.c_str());
+    detector = cv::makePtr<cv::wechat_qrcode::WeChatQRCode>(paths[0].c_str(),
+                                                            paths[1].c_str(),
+                                                            paths[2].c_str(),
+                                                            paths[3].c_str());
     detector->setScaleFactor(0.4);
 }
 
@@ -47,7 +69,7 @@ void QRScanner::decodeSingle(const cv::Mat& img, std::string& qrCode)
     {
         qrCode = fastDecoded;
     }
-    else
+    else if (!detector.empty())
     {
         // 兜底：WeChatQRCode（深度学习，更鲁棒但慢），用于经典检测器漏解的模糊/变形/小二维码。
         const std::vector<std::string>& strDecoded = detector->detectAndDecode(img);
@@ -65,6 +87,8 @@ void QRScanner::decodeSingle(const cv::Mat& img, std::string& qrCode)
 
 void QRScanner::decodeMultiple(const cv::Mat& img, std::string& qrCode)
 {
+    if (detector.empty())
+        return;
     const std::vector<std::string>& strDecoded = detector->detectAndDecode(img);
     for (int i = 0; i < strDecoded.size(); i++)
     {

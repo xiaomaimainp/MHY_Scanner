@@ -1,6 +1,6 @@
 ﻿# MHY_Scanner
 
-### **版本 - v1.1.16**
+### **版本 - 2026.10.22（按发布日期命名，无迭代版本号）**
 
 ## 说明
 本项目为免费开源项目，用于学习和研究，禁止商业化用途。
@@ -35,16 +35,14 @@
 
 > ⚠️ **本 fork 不提供打包后的程序（Release 资源）**。为避免被少数人拿去二次打包盈利/商业化，本仓库**不发布任何预编译好的可执行文件或安装包**。
 > 如果你确实需要可用的程序，有以下途径：
-> 1. **自行编译运行**：按下方「编译」一节，自己安装 Visual Studio、配置好依赖环境，手动编译、运行与调试（本 fork 采用手动依赖方式，详见「编译」）。
+> 1. **自行编译运行**：按下方「编译」一节，自行安装 Visual Studio、配置好依赖环境，手动编译、运行与调试（本 fork 采用手动依赖方式，详见「编译」）。
 > 2. **联系我**：通过邮箱 `<xiaomaimainp@qq.com>` 或其他渠道联系我获取帮助。
-> 3. **等待源作者更新**：关注源作者仓库 [Theresa-0328/MHY_Scanner](https://github.com/Theresa-0328/MHY_Scanner) 的 Releases，等待其发布修复了相关问题的包体。
->
-> 上方的 Releases 链接指向**源作者**仓库；本 fork 自身不提供可直接下载运行的包。
 
-[点击Releases](https://github.com/Theresa-0328/MHY_Scanner/releases) 选择最新版本下载解压
+> 本仓库**不提供**可直接下载运行的包，也不内置自动更新；如需程序请自行编译或联系维护者。
+
+前往 [GitHub 仓库](https://github.com/xiaomaimainp/MHY_Scanner) 查看更新（手动，无自动下载）。
 
 [点击下载安装Visual C++ 运行时库](https://aka.ms/vs/17/release/vc_redist.x64.exe)，  详细解释查看[Microsoft官方文档](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)。
-
 
 运行 MHY_Scanner.exe
 
@@ -78,7 +76,7 @@
 1. **源作者方式（vcpkg）**：仓库中的 `CMakeLists.txt` 与 `vcpkg.json` 保持源作者原始配置（vcpkg manifest 模式），按 CI/CD 工作流使用 vcpkg 自动拉取依赖即可。
 2. **本 fork 维护者方式（手动依赖）**：**未使用 vcpkg**。所有依赖库（OpenCV、FFmpeg、Qt、nlohmann/json、libcurl 等）均**手动下载并固定本地路径**完成编译；相关本地路径属于个人构建环境，不提交到仓库（第三方库目录与构建产物已由 `.gitignore` 忽略）。如需自行编译，可沿用源作者的 vcpkg 流程，或参照上述手动方式配置本地库路径。
 
-## 变更记录（v1.1.15 → v1.1.16）
+## 变更记录（2026.10.22 发布）
 
 本次更新为一次综合重构，涵盖米游社登录/扫码接口升级、直播流链接获取增强、扫码性能优化（核心改动）；构建方面本 fork 保持源作者 `CMakeLists.txt` / `vcpkg.json` 不变，采用手动依赖方式编译（详见下文「四、构建说明」）。
 
@@ -116,7 +114,7 @@
 - 去除多个源文件的 UTF-8 BOM 头（统一为无 BOM），并做配套头文件依赖调整（`CookieParser.hpp`、`CreateUUID.hpp`、`CryptoKit.cpp/.h`、`ScreenScan.cpp/.h`、`ScreenShotDXGI.hpp`、`TimeStamp.hpp`、`UtilString.hpp`、`compile_string.hpp`、`UtilMat.hpp`、`WindowGeeTest.cpp/.h`、`BSGameSDK.hpp`、`ConfigDate.cpp/.h` 等）。
 - `src/UI/main.cpp`、`src/UI/WindowGeeTest.*` 等做相应适配。
 
-### 改动文件清单（相对 v1.1.15）
+### 改动文件清单（对比原版本始文件）
 | 文件 | 主要改动 |
 | :--- | :--- |
 | `CMakeLists.txt` / `vcpkg.json` | **保持源作者原始文件不变**（未修改、未删除） |
@@ -135,14 +133,33 @@
 | `src/UI/WindowLogin.cpp` | 登录交互微调 |
 | `src/Resources/MHY_Scanner.rc` | 版本资源更新 |
 | 其余 `src/Core/*`、`src/UI/*` 小文件 | BOM 清理与依赖头配套调整 |
+## 近期更新（稳定性与登录修复）
+
+### 手机号登录修复
+- `src/Core/MhyApi.hpp`：`CreateLoginCaptcha` 修正为正确的发码接口端点（`ma-cn-verifier/verifier/createLoginCaptcha`）；新增对 `retcode == -3101` 人机验证要求的解析，并从 `X-Rpc-Aigis` 响应头提取极验参数（`session_id` / `mmt_type` / `gt` / `challenge`）；`login_by_sms` 支持附带 `X-Rpc-Aigis` 请求头，并区分“传输层异常（结果未知）”与“响应结构异常”，避免缺字段时崩溃或误判失败。
+- `src/Core/ApiDefs.hpp`：新增正确的发码接口常量。
+- `src/UI/WindowGeeTest.cpp` / `.h`：极验验证改用本地 HTTPS 虚拟主机方案，解决 WebView2 加载导致的白屏问题。
+
+### 配置原子保存与日志
+- `src/Core/ConfigDate.cpp` / `.h`：配置保存改用 `QSaveFile`（临时文件写完后原子替换）并加互斥锁，避免并发保存或中途崩溃损坏 `userinfo.json`。
+- `src/Core/ScannerLog.cpp` / `.h`：新增带时间戳、按大小滚动的日志模块。
+
+### 扫码异常护栏
+- `src/Core/ConfigDate.cpp`：`getConfig()` 加锁，后台线程读取配置不再与保存产生竞态。
+- `src/UI/QRCodeForScreen.cpp`：屏幕扫码两个任务整体包异常捕获，异常时安全解锁并干净停止，不再让单个异常击垮程序。
+- `src/UI/QRCodeForStream.cpp`：直播流解码任务每帧处理包异常捕获，网络/解析异常被记录并停止，避免工作线程未捕获异常导致进程终止。
+
+### HDR 桌面捕获支持
+- `src/Core/ScreenShotDXGI.hpp`：`InitDupl` 记录桌面像素格式；`copyFrameToBuffer` 新增 HDR/浮点桌面（`R16G16B16A16_FLOAT`）分支，将半精度浮点线性颜色转换为 sRGB BGRA8 供扫码器使用；未知像素格式安全失败，不再写出错误数据。
+
 ## 相关项目
 - [KuRo_Scanner](https://github.com/Theresa-0328/KuRo_Scanner) – 鸣潮扫码器
   
-- [xiaomaimainp/MHY_Scanner_py](https://github.com/xiaomaimainp/MHY_Scanner_py)
+- [xiaomaimainp/MHY_Scanner_py](https://github.com/xiaomaimainp/MHY_Scanner_py) -python版扫码器
   
 ## 参考和感谢
 - [MR-LIYA/MHY_Scanner](https://github.com/MR-LIYA/MHY_Scanner)
 
-- [DSVVA/MHY_Scanner](https://github.com/DSVVA/MHY_Scanner)
+- [loqwe/ErYouScanner](https://github.com/loqwe/ErYouScanner) — C++ 侧对齐对象，二游扫码 v2.0.2（原 `loqwe/MHY_Scanner2`）
 
-- [loqwe/MHY_Scanner2](https://github.com/loqwe/MHY_Scanner2)
+- [DSVVA/MHY_Scanner](https://github.com/DSVVA/MHY_Scanner)

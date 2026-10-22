@@ -219,92 +219,124 @@ void QRCodeForStream::decodeWorker()
             m_hasNewFrame = false;
         }
 
-        std::string str;
-        qrScanners.decodeSingle(img, str);
-        if (str.empty())
+        try
         {
-            continue;
-        }
-
-        std::string ticket;
-        if (!parseOfficialQRCode(str, ticket))
-        {
-            continue;
-        }
-
-        if (servertype == ServerType::Official)
-        {
-            if (lastTicket == ticket)
+            std::string str;
+            qrScanners.decodeSingle(img, str);
+            if (str.empty())
             {
                 continue;
             }
-            if (mtx.try_lock())
+
+            std::string ticket;
+            if (!parseOfficialQRCode(str, ticket))
             {
-                if (!m_stop.load())
+                continue;
+            }
+
+            if (servertype == ServerType::Official)
+            {
+                if (lastTicket == ticket)
                 {
-                    mtx.unlock();
                     continue;
                 }
-                const std::string passportQrUrl = PandaScanQRCode(scanUrl, ticket, gameType);
-                if (!passportQrUrl.empty())
+                if (!mtx.try_lock())
                 {
-                    lastTicket = ticket;
-                    lastQrCode = passportQrUrl;
-                    nlohmann::json config = nlohmann::json::parse(m_config->getConfig());
-                    if (config["auto_login"])
+                    continue;
+                }
+                try
+                {
+                    if (!m_stop.load())
                     {
-                        continueLastLogin();
+                        mtx.unlock();
+                        continue;
+                    }
+                    const std::string passportQrUrl = PandaScanQRCode(scanUrl, ticket, gameType);
+                    if (!passportQrUrl.empty())
+                    {
+                        lastTicket = ticket;
+                        lastQrCode = passportQrUrl;
+                        nlohmann::json config = nlohmann::json::parse(m_config->getConfig());
+                        if (config["auto_login"])
+                        {
+                            continueLastLogin();
+                        }
+                        else
+                        {
+                            Q_EMIT loginConfirm(gameType, false);
+                        }
                     }
                     else
                     {
-                        Q_EMIT loginConfirm(gameType, false);
+                        Q_EMIT loginResults(ScanRet::FAILURE_1);
                     }
+                    stop();
                 }
-                else
-                {
-                    Q_EMIT loginResults(ScanRet::FAILURE_1);
-                }
-                stop();
-                mtx.unlock();
-            }
-        }
-        else if (servertype == ServerType::BH3_BiliBili)
-        {
-            if (gameType != GameType::Honkai3)
-            {
-                continue;
-            }
-            if (lastTicket == ticket)
-            {
-                continue;
-            }
-            if (mtx.try_lock())
-            {
-                if (!m_stop.load())
+                catch (...)
                 {
                     mtx.unlock();
+                    throw;
+                }
+                mtx.unlock();
+            }
+            else if (servertype == ServerType::BH3_BiliBili)
+            {
+                if (gameType != GameType::Honkai3)
+                {
                     continue;
                 }
-                if (ret = scanCheck(ticket); ret == ScanRet::SUCCESS)
+                if (lastTicket == ticket)
                 {
-                    lastTicket = ticket;
-                    nlohmann::json config = nlohmann::json::parse(m_config->getConfig());
-                    if (config["auto_login"])
+                    continue;
+                }
+                if (!mtx.try_lock())
+                {
+                    continue;
+                }
+                try
+                {
+                    if (!m_stop.load())
                     {
-                        continueLastLogin();
+                        mtx.unlock();
+                        continue;
+                    }
+                    if (ret = scanCheck(ticket); ret == ScanRet::SUCCESS)
+                    {
+                        lastTicket = ticket;
+                        nlohmann::json config = nlohmann::json::parse(m_config->getConfig());
+                        if (config["auto_login"])
+                        {
+                            continueLastLogin();
+                        }
+                        else
+                        {
+                            Q_EMIT loginConfirm(GameType::Honkai3_BiliBili, false);
+                        }
                     }
                     else
                     {
-                        Q_EMIT loginConfirm(GameType::Honkai3_BiliBili, false);
+                        Q_EMIT loginResults(ret);
                     }
+                    stop();
                 }
-                else
+                catch (...)
                 {
-                    Q_EMIT loginResults(ret);
+                    mtx.unlock();
+                    throw;
                 }
-                stop();
                 mtx.unlock();
             }
+        }
+        catch (const std::exception& e)
+        {
+            ScannerLog::warn("扫码(直播)处理异常", e.what());
+            Q_EMIT loginResults(ScanRet::FAILURE_2);
+            stop();
+        }
+        catch (...)
+        {
+            Q_EMIT loginResults(ScanRet::FAILURE_2);
+            stop();
         }
     }
 }

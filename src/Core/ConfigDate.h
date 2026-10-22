@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include <string>
+#include <mutex>
 
 class ConfigDate final
 {
@@ -14,6 +15,7 @@ private:
     ConfigDate();
     ~ConfigDate();
     std::string m_config;
+    mutable std::mutex m_mutex{};
     ConfigDate(const ConfigDate& config) = delete;
     const ConfigDate& operator=(const ConfigDate& config) = delete;
     std::string loadConfig();

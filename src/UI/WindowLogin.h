@@ -3,6 +3,7 @@
 #include <array>
 #include <iostream>
 #include <atomic>
+#include <string>
 
 #include <opencv2/opencv.hpp>
 #include <QTabwidget>
@@ -99,6 +100,7 @@ private:
     QPushButton* Tab3pBtCancel{};
 
     void Initconnect();
+    void requestSms(const std::string& aigis = {});
 
     void ResultByLoginBH3BiLiBiLi(const auto& result);
     void ResultByLoginOfficial(const auto& result);
@@ -106,4 +108,6 @@ private:
     void CheckQRCodeLoginState();
 
     GeetestData GeeTestInfo{};
+    bool smsPending{};
+    std::string smsMobile;
 };

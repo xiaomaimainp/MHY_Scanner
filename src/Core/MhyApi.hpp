@@ -20,6 +20,8 @@
 #include "UtilString.hpp"
 #include "TimeStamp.hpp"
 #include "UrlQuery.hpp"
+#include "MhySmsResponse.hpp"
+#include "ScannerLog.hpp"
 
 static const std::string device_id{ CreateUUID::CreateUUID4() };
 static GameType loginType{ GameType::HonkaiStarRail };
@@ -73,11 +75,7 @@ inline cpr::Header GetRequestHeader()
 
 inline void WriteScannerLog(const std::string_view message)
 {
-    std::ofstream file{ "Config/scanner.log", std::ios::app };
-    if (file)
-    {
-        file << message << '\n';
-    }
+    ScannerLog::info("API", message);
 }
 
 inline std::tuple<int, std::string, std::string> GetLoginQrcodeUrl()
@@ -402,7 +400,7 @@ inline bool ConfirmPassportQRLogin(
     return PassportQRCodeLogin(qrCode, stoken, mid, true);
 }
 
-inline std::tuple<int, GeetestData> CreateLoginCaptcha(
+inline MhySmsResult CreateLoginCaptcha(
     const std::string_view mobile,
     const std::string_view aigis = "")
 {
@@ -415,74 +413,48 @@ inline std::tuple<int, GeetestData> CreateLoginCaptcha(
     if (!aigis.empty())
         reqHeaders["X-Rpc-Aigis"] = aigis;
     const auto response = cpr::Post(
-        cpr::Url{ api::mhy::passport::login_by_mobile_captcha },
+        cpr::Url{ api::mhy::passport::create_captcha },
         cpr::Body{ body },
         cpr::Header{ reqHeaders });
 
-    const auto j = nlohmann::json::parse(response.text);
-    const int retcode = j.value("retcode", -1);
-    GeetestData result{};
-    if (retcode == 0)
+    if (response.error || response.status_code != 200 || response.text.empty())
     {
-        result.action_type = j["data"]["action_type"].get<std::string>();
-        return { retcode, result };
+        WriteScannerLog("mhy sms: transport error http=" + std::to_string(response.status_code));
+        return { MhySmsTransportError };
     }
-    if (retcode == -3101)
-    {
-        const auto it = response.header.find("X-Rpc-Aigis");
-        if (it != response.header.end())
-        {
-            const auto aigisJson = nlohmann::json::parse(it->second);
-            const auto captchaJson = nlohmann::json::parse(aigisJson["data"].get<std::string>());
-
-            result.session_id = aigisJson["session_id"].get<std::string>();
-            result.mmt_type = aigisJson["mmt_type"].get<int>();
-            result.gt = captchaJson["gt"].get<std::string>();
-            result.challenge = captchaJson["challenge"].get<std::string>();
-            result.GeeTestType = ServerType::Official;
-        }
-    }
-    return { retcode, result };
+    const auto it = response.header.find("X-Rpc-Aigis");
+    const std::string aigisHeader = it == response.header.end() ? "" : it->second;
+    auto result = ParseMhySmsResponse(response.text, aigisHeader);
+    WriteScannerLog("mhy sms: retcode=" + std::to_string(result.retcode) +
+                    " shape=" + MhySmsResponseShape(response.text, aigisHeader));
+    return result;
 }
 
-inline auto LoginByMobileCaptcha(const std::string_view actionType, const std::string_view mobile, const std::string_view captcha, const std::string_view aigis = "")
+inline MhyMobileLoginResult LoginByMobileCaptcha(
+    const std::string_view actionType,
+    const std::string_view mobile,
+    const std::string_view captcha,
+    const std::string_view aigis = "")
 {
-    struct
-    {
-        int retcode{};
-        struct
-        {
-            std::string V2Token{};
-            std::string aid{};
-            std::string mid{};
-        } data;
-    } result;
-#if 0
-	const std::string RequestBody{ std::format(R"({{"area_code":"{}","action_type":"{}","captcha":"{}","mobile":"{}"}})", Encrypt("+86"), actionType, captcha, Encrypt(mobile)) };
-    std::map<std::string, std::string> headers{ GetRequestHeader() };
+    const std::string RequestBody{ std::format(
+        R"({{"area_code":"{}","action_type":"{}","captcha":"{}","mobile":"{}"}})",
+        Encrypt("+86"), actionType, captcha, Encrypt(mobile)) };
+    cpr::Header headers{ GetRequestHeader() };
     headers["DS"] = DataSignAlgorithmVersionGen2(RequestBody, "");
     if (!aigis.empty())
-    {
         headers["X-Rpc-Aigis"] = aigis;
-    }
-    HttpClient h;
-    std::string s;
-    h.PostRequest(s, URL_LoginByMobileCaptcha, RequestBody, headers);
-    //std::cout << s << std::endl;
-    json::Json j{};
-    j.parse(s);
-    result.retcode = j["retcode"];
-    if (result.retcode == -3205)
+    const auto response = cpr::Post(
+        cpr::Url{ api::mhy::passport::login_by_mobile_captcha },
+        cpr::Body{ RequestBody },
+        cpr::Header{ headers });
+    if (response.error || response.status_code != 200 || response.text.empty())
     {
-        return result;
+        WriteScannerLog("mhy sms login: transport error http=" + std::to_string(response.status_code));
+        return {};
     }
-    else if (result.retcode == 0)
-    {
-        result.data.V2Token = j["data"]["token"]["token"];
-        result.data.aid = j["data"]["user_info"]["aid"];
-        result.data.mid = j["data"]["user_info"]["mid"];
-    }
-#endif
+    auto result = ParseMhyMobileLoginResponse(response.text);
+    WriteScannerLog("mhy sms login: retcode=" + std::to_string(result.retcode) +
+                    " has_token=" + std::to_string(!result.data.V2Token.empty()));
     return result;
 }
 
