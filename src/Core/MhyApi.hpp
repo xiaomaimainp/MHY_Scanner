@@ -347,7 +347,6 @@ inline bool PassportQRCodeLogin(
         return false;
     }
 
-    const std::string cookie = "stoken=" + std::string(stoken) + ";mid=" + std::string(mid);
     const nlohmann::json body{
         { "ticket", ticket },
         { "token_types", nlohmann::json::array({ tokenTypes }) }
@@ -355,33 +354,43 @@ inline bool PassportQRCodeLogin(
     const std::string url = confirm ?
         std::string(std::string_view(api::mhy::passport::confirm_qr_login)) :
         std::string(std::string_view(api::mhy::passport::scan_qr_login));
-    const auto response = cpr::Post(
-        cpr::Url{ url },
-        cpr::Body{ body.dump() },
-        cpr::Header{
-            { "Content-Type", "application/json" },
-            { "x-rpc-app_id", "bll8iq97cem8" },
-            { "x-rpc-device_id", device_id },
-            { "Cookie", cookie } });
-
     const std::string phase = confirm ? "passport confirm" : "passport scan";
-    if (response.error || response.status_code != 200 || response.text.empty())
-    {
-        WriteScannerLog(phase + ": http=" + std::to_string(response.status_code));
-        return false;
-    }
+    const std::string_view cookieNames[] = { "stoken", "stoken_v2" };
 
-    const auto j = nlohmann::json::parse(response.text, nullptr, false);
-    if (j.is_discarded())
+    for (const std::string_view cookieName : cookieNames)
     {
-        WriteScannerLog(phase + ": invalid json");
-        return false;
-    }
+        const std::string cookie = std::string(cookieName) + "=" + std::string(stoken) + ";mid=" + std::string(mid);
+        const auto response = cpr::Post(
+            cpr::Url{ url },
+            cpr::Body{ body.dump() },
+            cpr::Header{
+                { "Content-Type", "application/json" },
+                { "x-rpc-app_id", "bll8iq97cem8" },
+                { "x-rpc-device_id", device_id },
+                { "Cookie", cookie } });
 
-    const int retcode = j.value("retcode", -1);
-    WriteScannerLog(phase + ": retcode=" + std::to_string(retcode) +
-                    " message=" + j.value("message", std::string{}));
-    return retcode == 0;
+        if (response.error || response.status_code != 200 || response.text.empty())
+        {
+            WriteScannerLog(phase + ": http=" + std::to_string(response.status_code));
+            continue;
+        }
+
+        const auto j = nlohmann::json::parse(response.text, nullptr, false);
+        if (j.is_discarded())
+        {
+            WriteScannerLog(phase + ": invalid json");
+            continue;
+        }
+
+        const int retcode = j.value("retcode", -1);
+        WriteScannerLog(phase + ": retcode=" + std::to_string(retcode) +
+                        " message=" + j.value("message", std::string{}));
+        if (retcode == 0)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 inline bool ScanPassportQRLogin(

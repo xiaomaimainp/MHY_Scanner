@@ -18,6 +18,14 @@
 #include "MhyApi.hpp"
 #include "BSGameSDK.hpp"
 
+namespace
+{
+    // getCookieAccountInfoBySToken 自 2026-11 起对当前凭证返回 -464。
+    // 与上游 ErYouScanner v2.0.3 的 account_precheck=disabled 保持一致：
+    // 预检代码保留，但不作为开扫的硬性拦截。
+    constexpr bool kAccountPreCheckEnabled = false;
+}
+
 WindowMain::WindowMain(QWidget* parent) :
     QMainWindow(parent),
     t1(this),
@@ -25,6 +33,7 @@ WindowMain::WindowMain(QWidget* parent) :
 {
     QApplication::setFont(QFont("微软雅黑", 9));
     ui.setupUi(this);
+    WriteScannerLog("startup: account precheck disabled");
     connect(ui.action1_3, &QAction::triggered, this, &WindowMain::AddAccount);
     connect(ui.action1_4, &QAction::triggered, this, &WindowMain::SetDefaultAccount);
     connect(ui.action2_3, &QAction::triggered, this, &WindowMain::DeleteAccount);
@@ -319,8 +328,16 @@ void WindowMain::startAccountSelfCheck()
             }
             else if (type == "官服")
             {
-                valid = !token.empty() && !mid.empty() && CheckStokenValid(token, mid);
-                status = valid ? "有效" : "失效";
+                valid = !token.empty() && !mid.empty();
+                if (kAccountPreCheckEnabled && !CheckStokenValid(token, mid))
+                {
+                    valid = false;
+                    status = "失效";
+                }
+                else
+                {
+                    status = "未预检";
+                }
             }
             else if (type == "崩坏3B服")
             {
@@ -426,7 +443,7 @@ void WindowMain::pBtstartScreen(bool clicked)
             std::string stoken = userinfo["account"][countA]["access_key"];
             std::string uid = userinfo["account"][countA]["uid"];
             std::string mid = userinfo["account"][countA]["mid"];
-            if (!CheckStokenValid(stoken, mid))
+            if (kAccountPreCheckEnabled && !CheckStokenValid(stoken, mid))
             {
                 emit AccountError();
                 return;
@@ -495,7 +512,7 @@ void WindowMain::pBtStream(bool clicked)
             std::string stoken = userinfo["account"][countA]["access_key"];
             std::string uid = userinfo["account"][countA]["uid"];
             std::string mid = userinfo["account"][countA]["mid"];
-            if (!CheckStokenValid(stoken, mid))
+            if (kAccountPreCheckEnabled && !CheckStokenValid(stoken, mid))
             {
                 emit AccountError();
                 return;

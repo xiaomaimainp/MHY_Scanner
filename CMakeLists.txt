@@ -4,7 +4,7 @@
 set(CMAKE_TOOLCHAIN_FILE "D:/vcpkg/scripts/buildsystems/vcpkg.cmake" CACHE STRING "")
 
 # 版本号按发布日期命名（年.月.日），不使用迭代版本号；每次发布改这一处即可。
-project(MHY_Scanner VERSION 2026.10.22 LANGUAGES CXX)
+project(MHY_Scanner VERSION 2026.11.26 LANGUAGES CXX)
 
 # ✅ 禁用 vcpkg 自动复制 DLL（避免 post-build 调用 vcpkg.exe）
 set(VCPKG_APPLOCAL_DEPS OFF CACHE BOOL "" FORCE)
@@ -208,7 +208,6 @@ set(VCPKG_THIRD_PARTY_DLLS
     "D:/vcpkg/installed/x64-windows/bin/icuin78.dll"
     "D:/vcpkg/installed/x64-windows/bin/icuuc78.dll"
     "D:/vcpkg/installed/x64-windows/bin/icudt78.dll"
-    "D:/vcpkg/installed/x64-windows/bin/z.dll"
     "D:/vcpkg/installed/x64-windows/bin/pcre2-16.dll"
     "D:/vcpkg/installed/x64-windows/bin/harfbuzz.dll"
     "D:/vcpkg/installed/x64-windows/bin/freetype.dll"
@@ -238,7 +237,6 @@ add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E rm -f "$<TARGET_FILE_DIR:${PROJECT_NAME}>/icuin78.dll"
     COMMAND ${CMAKE_COMMAND} -E rm -f "$<TARGET_FILE_DIR:${PROJECT_NAME}>/icuuc78.dll"
     COMMAND ${CMAKE_COMMAND} -E rm -f "$<TARGET_FILE_DIR:${PROJECT_NAME}>/icudt78.dll"
-    COMMAND ${CMAKE_COMMAND} -E rm -f "$<TARGET_FILE_DIR:${PROJECT_NAME}>/z.dll"
     COMMAND ${CMAKE_COMMAND} -E rm -f "$<TARGET_FILE_DIR:${PROJECT_NAME}>/pcre2-16.dll"
     COMMAND ${CMAKE_COMMAND} -E rm -f "$<TARGET_FILE_DIR:${PROJECT_NAME}>/harfbuzz.dll"
     COMMAND ${CMAKE_COMMAND} -E rm -f "$<TARGET_FILE_DIR:${PROJECT_NAME}>/freetype.dll"

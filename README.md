@@ -1,6 +1,6 @@
 ﻿# MHY_Scanner
 
-### **版本 - 2026.10.22（按发布日期命名，无迭代版本号）**
+### **版本 - 2026.11.26（按发布日期命名，无迭代版本号）**
 
 ## 说明
 本项目为免费开源项目，用于学习和研究，禁止商业化用途。
@@ -76,7 +76,76 @@
 1. **源作者方式（vcpkg）**：仓库中的 `CMakeLists.txt` 与 `vcpkg.json` 保持源作者原始配置（vcpkg manifest 模式），按 CI/CD 工作流使用 vcpkg 自动拉取依赖即可。
 2. **本 fork 维护者方式（手动依赖）**：**未使用 vcpkg**。所有依赖库（OpenCV、FFmpeg、Qt、nlohmann/json、libcurl 等）均**手动下载并固定本地路径**完成编译；相关本地路径属于个人构建环境，不提交到仓库（第三方库目录与构建产物已由 `.gitignore` 忽略）。如需自行编译，可沿用源作者的 vcpkg 流程，或参照上述手动方式配置本地库路径。
 
-## 变更记录（2026.10.22 发布）
+## 变更记录（2026.11.26 发布）
+
+本次是针对 `check stoken: retcode=-464` 的修复版本。问题**不是账号失效**，而是 `getCookieAccountInfoBySToken` 这个开扫前的预检接口在 2026-11 之后策略变更；真正用于登录的 `passport scanQRLogin` / `confirmQRLogin` 仍然正常。上游 ErYouScanner v2.0.3 已用 `account_precheck=disabled` 绕过该预检，本版本采用相同策略。
+
+### 一、问题现象与排查日志
+
+最早 C++ 日志（2026-10-22）完整跑通：
+
+```text
+[2026-10-22 03:52:14.454][API] check stoken: retcode=0
+[2026-10-22 03:52:54.363][API] panda scan: app_id=4 retcode=0 message=OK has_passport_url=1
+[2026-10-22 03:52:54.779][API] passport scan: retcode=0 message=OK
+[2026-10-22 03:52:55.166][API] passport confirm: retcode=0 message=OK
+```
+
+同一账号在 2026-11-26 变为（日志：`F:\py\MHY_Scanner\out\build\x64-Release\Config\scanner.log`）：
+
+```text
+[2026-11-26 01:02:35.918][API] check stoken: retcode=-464
+[2026-11-26 04:31:43.938][API] check stoken: retcode=-464
+```
+
+旧版原版 ErYouScanner v2.0.2（日志：`F:\saoma\ErYouScanner_v2.0.2_win64\Config\scanner.log`）同样中招，且重新登录后仍失败：
+
+```text
+[2026-10-20 23:39:12] check stoken: retcode=0
+[2026-10-20 23:39:13] passport scan: retcode=0 message=OK
+[2026-10-20 23:39:13] passport confirm: retcode=0 message=OK
+[2026-11-26 04:38:07] check stoken: retcode=-464
+[2026-11-26 04:38:30] account-reauth: credentials updated
+[2026-11-26 04:38:36] check stoken: retcode=-464
+```
+
+新版 ErYouScanner v2.0.3（日志：`C:\Users\xiaomaimai\Downloads\ErYouScanner_v2.0.3_win64\Config\log_20261126044737.txt`）关闭预检后全部正常：
+
+```text
+[2026-11-26 04:47:37] startup: account_precheck=disabled
+[2026-11-26 04:47:37] account-check: disabled; no preflight requests
+[2026-11-26 04:47:56] screen: account precheck disabled; starting capture directly
+[2026-11-26 04:49:27] panda scan: app_id=4 retcode=0 has_passport_url=1
+[2026-11-26 04:49:29] passport scan: retcode=0
+[2026-11-26 04:49:30] passport confirm: retcode=0
+```
+
+> 上游源码仓库 HEAD 相对 v2.0.2 只更新了 README，`CMakeLists.txt` 仍为 2.0.2 且源码里仍调用 `CheckStokenValid`；但 v2.0.3 的发布包二进制已包含 `account_precheck=disabled`，日志与二进制字符串均可证实。
+
+### 二、本次改动
+
+- **`src/UI/WindowMain.cpp`**：新增 `kAccountPreCheckEnabled = false`（默认关闭预检，保留 `CheckStokenValid` 供日后恢复）；启动写入 `startup: account precheck disabled`；账号自检状态改为“未预检”，不再把 `-464` 当作失效；`pBtstartScreen` / `pBtStream` 两处硬拦截改为受开关控制，默认不拦截。
+- **`src/Core/MhyApi.hpp`**：`PassportQRCodeLogin` 增加 `stoken=` → `stoken_v2=` 的 Cookie 回退，任一返回 `retcode=0` 即成功，日志格式保持原样。
+- **`CMakeLists.txt`**：版本号更新为 `2026.11.26`；移除部署清单中本机不存在且非运行依赖的 `z.dll`。
+- **`src/Resources/MHY_Scanner.rc`**：版本资源更新为 `2026,11,26,0` / `2026.11.26`。
+- **`.vscode/c_cpp_properties.json`**：IDE 版本宏同步为 `2026.11.26`（该文件被 `.gitignore` 忽略，不入库）。
+- **Python 端 `MHY_Scanner_py`**：同步把账号预检改为默认关闭（`ACCOUNT_PRECHECK_ENABLED = False`），详见其 README 的 2026-11-26 更新日志。
+
+### 三、关于 `AttributeError: 'NoneType' object has no attribute 'append'`
+
+该异常来自使用原作者代码的 Python 端，不是本 C++ 项目产生。日志中 `getLTokenByStoken retcode=1002`、`getCookieAccountInfoBySToken retcode=-464`、`getCookieTokenByStoken 响应非 JSON` 连续失败后，某个 `get_cookie_info` 类函数返回 `None`，调用方直接 `.append()` 导致崩溃。修复需拿到该函数源码与完整 traceback；通用规避是失败时返回空列表并在 `append` 前判空。
+
+### 改动文件清单（2026.11.26）
+
+| 文件 | 主要改动 |
+| :--- | :--- |
+| `CMakeLists.txt` | 版本号 2026.11.26；移除 `z.dll` 部署项 |
+| `src/UI/WindowMain.cpp` | 预检开关、启动日志、3 处预检调用改为非拦截 |
+| `src/Core/MhyApi.hpp` | passport 扫码/确认 Cookie 回退 |
+| `src/Resources/MHY_Scanner.rc` | 版本资源更新 |
+| `.vscode/c_cpp_properties.json` | 版本宏同步（不入库） |
+
+## 历史变更记录（2026.10.22 发布）
 
 本次更新为一次综合重构，涵盖米游社登录/扫码接口升级、直播流链接获取增强、扫码性能优化（核心改动）；构建方面本 fork 保持源作者 `CMakeLists.txt` / `vcpkg.json` 不变，采用手动依赖方式编译（详见下文「四、构建说明」）。
 
