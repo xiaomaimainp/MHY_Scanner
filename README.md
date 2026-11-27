@@ -1,6 +1,6 @@
 ﻿# MHY_Scanner
 
-### **版本 - 2026.11.26（按发布日期命名，无迭代版本号）**
+### **版本 - 2026.11.28（按发布日期命名，无迭代版本号）**
 
 ## 说明
 本项目为免费开源项目，用于学习和研究，禁止商业化用途。
@@ -76,9 +76,20 @@
 1. **源作者方式（vcpkg）**：仓库中的 `CMakeLists.txt` 与 `vcpkg.json` 保持源作者原始配置（vcpkg manifest 模式），按 CI/CD 工作流使用 vcpkg 自动拉取依赖即可。
 2. **本 fork 维护者方式（手动依赖）**：**未使用 vcpkg**。所有依赖库（OpenCV、FFmpeg、Qt、nlohmann/json、libcurl 等）均**手动下载并固定本地路径**完成编译；相关本地路径属于个人构建环境，不提交到仓库（第三方库目录与构建产物已由 `.gitignore` 忽略）。如需自行编译，可沿用源作者的 vcpkg 流程，或参照上述手动方式配置本地库路径。
 
+## 变更记录（2026.11.28 发布）
+
+本次为抖音直播流容错升级，参考同类项目 ErYouScanner v2.0.2 的成熟实现（`src/Core/LiveStreamLink.cpp`）：
+
+- **ttwid 自动抓取**：新增 `FetchDouyinTtwid` / `GetOrRefreshDouyinTtwid`，从直播页响应头自动抓取 ttwid 并带缓存；移除原来的硬编码 Cookie（含过期的 `odin_tt` / `ttwid` 等字段）
+- **失败自动重试**：抖音 API 首次请求失败（风控/空响应）时，强制刷新 ttwid 重试一次
+- **流地址解析升级**：从原来只认 `origin.main.flv` 的 2 条路径，扩到 4 种策略——画质阶梯 `origin→uhd→hd→sd→ld→md` 的 FLV → 任意画质 FLV → HLS → `pull_datas`（双屏）/ `flv_pull_url` / `hls_pull_url_map`
+- **健壮性**：JSON 解析改用 `parse(..., nullptr, false)` 防异常，取值改 `.value()`，补充数组边界检查
+
+> 注意：本次改动**未经过编译验证**（本机 cmake 不在 PATH），仅做了静态检查（括号配对、头文件 `<mutex>`/`<vector>` 补齐、函数结构完整）。请在 VS 环境编译确认后再发布。抖音容错逻辑因本地不常用抖音，建议实际直播场景验证一次。
+
 ## 变更记录（2026.11.26 发布）
 
-本次是针对 `check stoken: retcode=-464` 的修复版本。问题**不是账号失效**，而是 `getCookieAccountInfoBySToken` 这个开扫前的预检接口在 2026-11 之后策略变更；真正用于登录的 `passport scanQRLogin` / `confirmQRLogin` 仍然正常。上游 ErYouScanner v2.0.3 已用 `account_precheck=disabled` 绕过该预检，本版本采用相同策略。
+本次是针对 `check stoken: retcode=-464` 的修复版本。问题**不是账号失效**，而是 `getCookieAccountInfoBySToken` 这个开扫前的预检接口在 2026-11 之后策略变更；真正用于登录的 `passport scanQRLogin` / `confirmQRLogin` 仍然正常。同类项目 ErYouScanner v2.0.3 已用 `account_precheck=disabled` 绕过该预检，本版本采用相同策略。
 
 ### 一、问题现象与排查日志
 
@@ -224,11 +235,11 @@
 ## 相关项目
 - [KuRo_Scanner](https://github.com/Theresa-0328/KuRo_Scanner) – 鸣潮扫码器
   
-- [xiaomaimainp/MHY_Scanner_py](https://github.com/xiaomaimainp/MHY_Scanner_py) -python版扫码器
+- [xiaomaimainp/MHY_Scanner_py](https://github.com/xiaomaimainp/MHY_Scanner_py) — 本项目的 Python 版，功能相仿但实现有差异（如 GDI 抓屏、单线程逐帧检测）
   
 ## 参考和感谢
-- [MR-LIYA/MHY_Scanner](https://github.com/MR-LIYA/MHY_Scanner)
+- [MR-LIYA/MHY_Scanner](https://gitcode.com/MR-LIYA/MHY_Scanner)（GitHub 原仓库已 404，现可在 GitCode 查看）
 
-- [loqwe/ErYouScanner](https://github.com/loqwe/ErYouScanner) — C++ 侧对齐对象，二游扫码 v2.0.2（原 `loqwe/MHY_Scanner2`）
+- [loqwe/ErYouScanner](https://github.com/loqwe/ErYouScanner) — 同类 C++ 扫码器，本项目部分实现与之相仿（如选流、直播容错），二游扫码 v2.0.2（原 `loqwe/MHY_Scanner2`）
 
-- [DSVVA/MHY_Scanner](https://github.com/DSVVA/MHY_Scanner)
+- [DSVVA/MHY_Scanner](https://github.com/DSVVA/MHY_Scanner) — 原始项目（原 `Theresa-0328/MHY_Scanner`）
